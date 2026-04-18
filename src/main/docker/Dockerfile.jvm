@@ -1,0 +1,20 @@
+FROM gradle:8.14.3-jdk21 AS build
+
+WORKDIR /workspace
+COPY --chown=gradle:gradle . .
+RUN gradle --no-daemon clean build -x test
+
+FROM eclipse-temurin:21-jre
+
+ENV LANGUAGE=en_US:en
+WORKDIR /deployments
+
+COPY --from=build /workspace/build/quarkus-app/lib/ ./lib/
+COPY --from=build /workspace/build/quarkus-app/*.jar ./
+COPY --from=build /workspace/build/quarkus-app/app/ ./app/
+COPY --from=build /workspace/build/quarkus-app/quarkus/ ./quarkus/
+
+EXPOSE 8080
+USER 1001
+
+ENTRYPOINT ["java", "-jar", "/deployments/quarkus-run.jar"]

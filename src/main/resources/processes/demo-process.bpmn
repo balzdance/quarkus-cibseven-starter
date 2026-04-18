@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+             xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+             id="Definitions_DemoProcess"
+             targetNamespace="https://example.com/workflow">
+
+  <process id="demo-process" name="Demo Process" isExecutable="true" camunda:historyTimeToLive="30">
+    <startEvent id="StartEvent_RequestReceived" name="Request received" camunda:asyncBefore="true">
+      <outgoing>Flow_Start_To_ServiceTask</outgoing>
+    </startEvent>
+
+    <sequenceFlow id="Flow_Start_To_ServiceTask"
+                  sourceRef="StartEvent_RequestReceived"
+                  targetRef="ServiceTask_ProcessPayload" />
+
+    <serviceTask id="ServiceTask_ProcessPayload"
+                 name="Process payload"
+                 camunda:delegateExpression="${processPayloadDelegate}">
+      <incoming>Flow_Start_To_ServiceTask</incoming>
+      <outgoing>Flow_ServiceTask_To_End</outgoing>
+    </serviceTask>
+
+    <sequenceFlow id="Flow_ServiceTask_To_End"
+                  sourceRef="ServiceTask_ProcessPayload"
+                  targetRef="EndEvent_Done" />
+
+    <endEvent id="EndEvent_Done" name="Done">
+      <incoming>Flow_ServiceTask_To_End</incoming>
+    </endEvent>
+  </process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_DemoProcess">
+    <bpmndi:BPMNPlane id="BPMNPlane_DemoProcess" bpmnElement="demo-process">
+      <bpmndi:BPMNShape id="Shape_StartEvent_RequestReceived" bpmnElement="StartEvent_RequestReceived">
+        <dc:Bounds x="150" y="100" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_ServiceTask_ProcessPayload" bpmnElement="ServiceTask_ProcessPayload">
+        <dc:Bounds x="260" y="78" width="140" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_EndEvent_Done" bpmnElement="EndEvent_Done">
+        <dc:Bounds x="480" y="100" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_Flow_Start_To_ServiceTask" bpmnElement="Flow_Start_To_ServiceTask">
+        <di:waypoint x="186" y="118" />
+        <di:waypoint x="260" y="118" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ServiceTask_To_End" bpmnElement="Flow_ServiceTask_To_End">
+        <di:waypoint x="400" y="118" />
+        <di:waypoint x="480" y="118" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

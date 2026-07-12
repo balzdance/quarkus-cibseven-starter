@@ -1,53 +1,87 @@
-# Quarkus CIB Seven Starter
+# Secured Workflow API Reference Architecture
 
-Minimaler Starter fuer einen stateless Java-21-REST-Service mit Quarkus, Keycloak-JWT-Validierung, PostgreSQL und eingebetteter CIB-Seven-Workflow-Engine.
+Reference architecture for BPMN-backed REST services with Quarkus, Keycloak, PostgreSQL and the embedded CIB Seven workflow engine.
 
-Die API nimmt JSON-Daten entgegen, startet eine BPMN-Prozessinstanz asynchron und gibt direkt eine technische Antwort zurueck. Die Demo ist bewusst klein gehalten und als Vorlage fuer weitere prozessgetriebene Services gedacht.
+The project shows how a stateless Java service can accept authenticated JSON requests, turn them into durable BPMN process instances, and keep the local developer setup reproducible.
 
-## Architektur
+## Why this project
 
-- Quarkus REST API mit JSON.
-- Stateless Security ueber Bearer JWTs aus Keycloak.
-- Embedded CIB Seven Engine im selben JVM-Prozess wie die API.
-- PostgreSQL als Persistenzbasis fuer die Engine.
-- BPMN-Deployment beim Engine-Startup ueber `RepositoryService`.
-- Prozessstart via `RuntimeService` mit Business-Key und einfachen Prozessvariablen.
-- Demo-Prozess mit async Start Event, Service Task und End Event.
-- Business-Logik im MVP als CDI-basierter embedded Delegate.
+Many process-driven services start as plain REST APIs and later need workflow state, retries, auditability and clear handover points to background processing. This repository demonstrates the first production-shaped slice of that pattern:
 
-Die lokale PostgreSQL-Instanz nutzt eine Datenbank `workflow`. Die Engine-Tabellen liegen im Schema `cibseven`, das beim Containerstart erzeugt wird. Falls spaeter Anwendungstabellen ergaenzt werden, sollten diese in einem eigenen Schema wie `app` liegen.
+- A protected REST endpoint receives business input.
+- Keycloak validates the caller via Bearer JWT.
+- The API starts a BPMN process with a business key and request reference.
+- CIB Seven persists runtime and history state in PostgreSQL.
+- The local stack can be started, tested and demonstrated without manual infrastructure setup.
 
-Hinweis: Die CIB-Seven-Quarkus-Extension 2.1.0 nutzt fuer Engine-Einstellungen weiterhin den kompatiblen Konfigurationsprefix `quarkus.camunda.*`. Die Maven-Artefakte und Java-Packages sind dennoch `org.cibseven.*`.
+## Architecture at a glance
 
-## Versionen
-
-- Java 21
-- Quarkus 3.27.2
-- CIB Seven Quarkus Extension 2.1.0
-- Keycloak 26.6.1
-- PostgreSQL 17
-
-CIB Seven 2.1.x ist laut CIB-Seven-Dokumentation fuer Quarkus 3.27.x vorgesehen.
-
-## Build
-
-Mit lokal installiertem Gradle:
-
-```bash
-gradle clean build
+```mermaid
+flowchart LR
+    Client["Client or script"] -->|Bearer JWT + JSON| API["Quarkus REST API"]
+    API -->|Validate token| Keycloak["Keycloak realm"]
+    API -->|Start process by key| Engine["Embedded CIB Seven engine"]
+    Engine -->|Runtime and history tables| Postgres["PostgreSQL schema cibseven"]
+    Engine -->|Execute service task| Delegate["CDI JavaDelegate"]
+    API -->|202 Accepted| Client
 ```
 
-Ohne lokales Gradle kann die App ueber Docker Compose gebaut werden:
+## What I built
+
+- Quarkus 3 / Java 21 REST API with a focused `POST /api/process/start` endpoint.
+- Stateless endpoint protection with Keycloak/OIDC.
+- Embedded CIB Seven engine deployment for `src/main/resources/processes/demo-process.bpmn`.
+- Process start with business key, request reference and serialized payload variables.
+- PostgreSQL-backed engine persistence with a dedicated `cibseven` schema.
+- Local Keycloak realm import for repeatable authentication setup.
+- Unit and Quarkus integration tests covering authorization, validation and process start behavior.
+- GitHub Actions build running the Gradle test suite.
+- A local demo script that starts the stack, creates a test user, gets a token and calls the API.
+
+## Tradeoffs and MVP limits
+
+- The API intentionally has no UI and no generic CRUD layer.
+- The local Keycloak client allows Direct Access Grants only to keep the demo script simple.
+- The demo process contains one service task; it proves the integration path rather than a full domain workflow.
+- Application-specific tables and schema migrations are not included yet.
+- The payload is persisted as a JSON string process variable. That keeps the first version robust and leaves room for later JSON Schema or Bean Validation.
+
+## Run the demo in 3 steps
+
+Prerequisites: Docker, curl and jq.
 
 ```bash
-export POSTGRES_PASSWORD='<local-db-password>'
-export KEYCLOAK_ADMIN_PASSWORD='<local-keycloak-admin-password>'
-docker compose build app
+./scripts/demo.sh
 ```
 
-Die Platzhalter sind lokale Entwicklungswerte und sollten nicht committed werden.
+The script starts Docker Compose, creates or updates a local Keycloak user, requests a token and sends a process-start request. A successful call returns `202 Accepted` with a generated `processInstanceId`.
 
-## Lokaler Start
+To stop the local stack:
+
+```bash
+docker compose down
+```
+
+To remove local database state:
+
+```bash
+docker compose down -v
+```
+
+## Build and test
+
+```bash
+./gradlew clean test
+```
+
+The test suite covers:
+
+- `401 Unauthorized` for protected API access without a token.
+- `400 Bad Request` when the required `payload` field is missing.
+- Successful authenticated process start through the Quarkus endpoint.
+- Service-level mapping of business key, request reference, payload and caller identity into CIB Seven variables.
+
+## Local services
 
 ```bash
 export POSTGRES_PASSWORD='<local-db-password>'
@@ -55,68 +89,15 @@ export KEYCLOAK_ADMIN_PASSWORD='<local-keycloak-admin-password>'
 docker compose up --build
 ```
 
-Danach:
+Service URLs:
 
 - App: `http://localhost:8080`
 - Health: `http://localhost:8080/q/health`
-- Public Ping: `http://localhost:8080/public/ping`
+- Public ping: `http://localhost:8080/public/ping`
 - Keycloak Admin Console: `http://localhost:8180`
 - PostgreSQL: `localhost:5432`
 
-Stoppen:
-
-```bash
-docker compose down
-```
-
-Volumes loeschen:
-
-```bash
-docker compose down -v
-```
-
-## Environment Variables
-
-| Variable | Zweck | Default im Projekt |
-| --- | --- | --- |
-| `POSTGRES_DB` | PostgreSQL-Datenbank | `workflow` |
-| `POSTGRES_USER` | PostgreSQL-User | `workflow` |
-| `POSTGRES_PASSWORD` | PostgreSQL-Passwort | erforderlich |
-| `POSTGRES_PORT` | Host-Port fuer PostgreSQL | `5432` |
-| `KEYCLOAK_ADMIN_USERNAME` | lokaler Keycloak-Admin | `admin` |
-| `KEYCLOAK_ADMIN_PASSWORD` | lokales Keycloak-Admin-Passwort | erforderlich |
-| `KEYCLOAK_REALM` | erwarteter Realm | `workflow` |
-| `KEYCLOAK_CLIENT_ID` | erwarteter OIDC Client | `workflow-api` |
-| `KEYCLOAK_PORT` | Host-Port fuer Keycloak | `8180` |
-| `APP_PORT` | Host-Port fuer die App | `8080` |
-| `DB_JDBC_URL` | JDBC URL fuer die App | lokal oder Compose-intern |
-| `DB_USERNAME` | DB-User der App | `workflow` |
-| `DB_PASSWORD` | DB-Passwort der App | aus `POSTGRES_PASSWORD` |
-| `OIDC_AUTH_SERVER_URL` | URL zur OIDC Discovery/JWKS-Abfrage | `http://localhost:8180/realms/workflow` lokal |
-| `OIDC_TOKEN_ISSUER` | erwarteter `iss` Claim im JWT | `http://localhost:8180/realms/workflow` |
-| `OIDC_CLIENT_ID` | erwartete Audience/Client-Konfiguration | `workflow-api` |
-| `CIBSEVEN_DATABASE_SCHEMA_UPDATE` | Engine-Schema automatisch aktualisieren | `true` |
-| `CIBSEVEN_HISTORY_LEVEL` | History-Level der Engine | `full` |
-
-Es werden keine produktiven Secrets im Repository abgelegt. Fuer produktive Setups sollten Secrets aus einer Secret-Management-Loesung, Kubernetes Secrets oder vergleichbaren Mechanismen kommen.
-
-## Keycloak-Konfiguration
-
-Die Compose-Datei importiert fuer lokale Entwicklung einen Realm ohne User und ohne Secrets aus `src/main/docker/keycloak/realm/workflow-realm.json`.
-
-Importiert werden:
-
-- Realm: `workflow`
-- Client: `workflow-api`
-- Client-Typ: Public Client
-- Direct Access Grants: aktiv, nur fuer lokale Tests gedacht
-- Token-Issuer: `http://localhost:8180/realms/workflow`
-
-Ein Test-User wird bewusst nicht importiert, weil dabei ein Passwort in der Beispielkonfiguration landen wuerde. Lege den User fuer lokale Tests in der Admin Console an oder nutze deinen eigenen Realm-Import ausserhalb des Repositories.
-
-In produktionsnahen Umgebungen sollten Direct Access Grants deaktiviert, HTTPS erzwungen, Redirect URIs eng begrenzt und Rollen/Scopes fachlich modelliert werden.
-
-## Geschuetzter Endpoint
+## Protected endpoint
 
 `POST /api/process/start`
 
@@ -134,7 +115,7 @@ Request:
 }
 ```
 
-Response bei gueltigem Token:
+Response:
 
 ```json
 {
@@ -146,11 +127,11 @@ Response bei gueltigem Token:
 }
 ```
 
-Die API antwortet mit `202 Accepted`. Der BPMN-Prozess laeuft danach ueber den CIB-Seven-Job-Executor weiter, weil das Start Event `camunda:asyncBefore="true"` gesetzt hat.
+The API responds with `202 Accepted`. The BPMN process then continues through the CIB Seven job executor because the start event is configured with `camunda:asyncBefore="true"`.
 
-## Token-basierter Aufruf
+## Manual token-based call
 
-Token fuer einen lokalen Test-User holen:
+If you do not use `scripts/demo.sh`, create a test user in the local Keycloak realm and request a token:
 
 ```bash
 export KEYCLOAK_URL='http://localhost:8180'
@@ -170,7 +151,7 @@ export ACCESS_TOKEN="$(
 )"
 ```
 
-Prozess starten:
+Start a process:
 
 ```bash
 curl -i -X POST 'http://localhost:8080/api/process/start' \
@@ -187,13 +168,54 @@ curl -i -X POST 'http://localhost:8080/api/process/start' \
   }'
 ```
 
-Ohne oder mit ungueltigem Bearer Token antwortet Quarkus auf `/api/*` mit `401 Unauthorized` oder `403 Forbidden`.
+Without a valid Bearer token, Quarkus rejects `/api/*` with `401 Unauthorized` or `403 Forbidden`.
 
-## BPMN und Prozessvariablen
+## Configuration
 
-Die Demo-Prozessdefinition liegt unter `src/main/resources/processes/demo-process.bpmn`. Sie setzt `camunda:historyTimeToLive="30"`, weil CIB Seven bei aktivierter History eine TTL fuer History Cleanup erwartet.
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `POSTGRES_DB` | PostgreSQL database | `workflow` |
+| `POSTGRES_USER` | PostgreSQL user | `workflow` |
+| `POSTGRES_PASSWORD` | PostgreSQL password | required |
+| `POSTGRES_PORT` | Host port for PostgreSQL | `5432` |
+| `KEYCLOAK_ADMIN_USERNAME` | Local Keycloak admin | `admin` |
+| `KEYCLOAK_ADMIN_PASSWORD` | Local Keycloak admin password | required |
+| `KEYCLOAK_REALM` | Expected realm | `workflow` |
+| `KEYCLOAK_CLIENT_ID` | Expected OIDC client | `workflow-api` |
+| `KEYCLOAK_PORT` | Host port for Keycloak | `8180` |
+| `APP_PORT` | Host port for the app | `8080` |
+| `DB_JDBC_URL` | JDBC URL for the app | local or Compose-internal |
+| `DB_USERNAME` | Database user for the app | `workflow` |
+| `DB_PASSWORD` | Database password for the app | from `POSTGRES_PASSWORD` |
+| `OIDC_AUTH_SERVER_URL` | OIDC discovery/JWKS URL | `http://localhost:8180/realms/workflow` locally |
+| `OIDC_TOKEN_ISSUER` | Expected `iss` claim | `http://localhost:8180/realms/workflow` |
+| `OIDC_CLIENT_ID` | Expected audience/client config | `workflow-api` |
+| `CIBSEVEN_DATABASE_SCHEMA_UPDATE` | Auto-update engine schema | `true` |
+| `CIBSEVEN_HISTORY_LEVEL` | Engine history level | `full` |
 
-Beim Start werden diese Variablen gesetzt:
+No production secrets are stored in this repository. Production deployments should load secrets from a secret-management system, Kubernetes Secrets or an equivalent platform mechanism.
+
+## Keycloak setup
+
+Docker Compose imports `src/main/docker/keycloak/realm/workflow-realm.json`.
+
+Imported configuration:
+
+- Realm: `workflow`
+- Client: `workflow-api`
+- Client type: public client
+- Direct Access Grants: enabled for local tests
+- Token issuer: `http://localhost:8180/realms/workflow`
+
+The committed realm does not contain a user password. `scripts/demo.sh` creates or updates a local test user at runtime.
+
+In production-shaped environments, Direct Access Grants should be disabled, HTTPS should be enforced, redirect URIs should be narrowed and roles/scopes should be modeled explicitly.
+
+## BPMN and process variables
+
+The process definition is stored in `src/main/resources/processes/demo-process.bpmn`. It sets `camunda:historyTimeToLive="30"` because CIB Seven expects a history TTL when history cleanup is active.
+
+Variables set at process start:
 
 - `requestReference`
 - `businessKey`
@@ -201,31 +223,25 @@ Beim Start werden diese Variablen gesetzt:
 - `submittedAt`
 - `submittedBy`
 
-Das Payload wird im MVP als JSON-String gespeichert. Das ist robust, vermeidet Java-Objekt-Serialisierung im ersten Schritt und bleibt fuer spaetere DTO-/Schema-Validierung offen.
+## Versions
 
-## MVP-Grenzen
+- Java 21
+- Quarkus 3.27.2
+- CIB Seven Quarkus Extension 2.1.0
+- Keycloak 26.6.1
+- PostgreSQL 17
 
-Bewusst minimal:
+CIB Seven 2.1.x is intended for Quarkus 3.27.x according to the CIB Seven version compatibility documentation.
 
-- Kein automatischer Keycloak-Realm-Import.
-- Keine fachlichen Rollen oder Scopes.
-- Keine Anwendungstabellen neben den Engine-Tabellen.
-- Keine External Tasks oder Worker.
-- Keine produktionsreife Keycloak-/PostgreSQL-Hardening-Konfiguration.
-- Keine Migrationsverwaltung fuer eigene Anwendungstabellen.
+## Next improvements
 
-## Sinnvolle naechste Schritte
+- Add role or scope checks to `/api/process/start`.
+- Add JSON Schema or Bean Validation for the business payload.
+- Add Flyway or Liquibase once application-owned tables exist.
+- Add observability with structured correlation IDs, metrics and traces.
+- Add an end-to-end GIF or screenshot for the README.
 
-- Gradle Wrapper ins Repository aufnehmen.
-- Keycloak-Realm-Import fuer lokale Tests ergaenzen.
-- Rollen/Scopes auf `/api/process/start` anwenden.
-- Validierung des Request-Payloads mit JSON Schema oder Bean Validation ausbauen.
-- Weitere BPMN-Prozesse unter `src/main/resources/processes` deployen.
-- Eigenes App-Schema und Flyway/Liquibase fuer Anwendungstabellen einfuehren.
-- External-Task-/Worker-Muster fuer laenger laufende oder externe Integrationen ergaenzen.
-- Observability mit Metriken, strukturierter Korrelation und Trace IDs ausbauen.
-
-## Quellen fuer Versionsentscheidungen
+## References
 
 - CIB Seven Quarkus Integration: https://docs.cibseven.org/manual/latest/user-guide/quarkus-integration/
 - CIB Seven Quarkus Version Compatibility: https://docs.cibseven.org/manual/2.1/user-guide/quarkus-integration/version-compatibility/

@@ -2,7 +2,7 @@ FROM gradle:8.14.3-jdk21 AS build
 
 WORKDIR /workspace
 COPY --chown=gradle:gradle . .
-RUN gradle --no-daemon clean build -x test
+RUN ./gradlew --no-daemon clean build -x test
 
 FROM eclipse-temurin:21-jre
 

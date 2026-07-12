@@ -24,7 +24,11 @@ dependencies {
     implementation("org.cibseven.bpm.quarkus:cibseven-bpm-quarkus-engine:${cibSevenVersion}")
 
     testImplementation("io.quarkus:quarkus-junit5")
+    testImplementation("io.quarkus:quarkus-junit5-mockito")
+    testImplementation("io.quarkus:quarkus-jdbc-h2")
+    testImplementation("io.quarkus:quarkus-test-security")
     testImplementation("io.rest-assured:rest-assured")
+    testImplementation("org.mockito:mockito-junit-jupiter")
 }
 
 java {
